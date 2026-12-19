@@ -1,9 +1,59 @@
-# F1 2024 — Lap Time & Race Outcome Prediction
+# 🏎️ F1 2024 — Lap Time & Race Outcome Prediction
 
-A two-part machine learning project using real 2024 Formula 1 telemetry data from [FastF1](https://docs.fastf1.dev/).
+Two-stage machine learning on real **2024 Formula 1 timing data** from [FastF1](https://docs.fastf1.dev/):
 
-- **Notebook 1** predicts how long a lap will take (in seconds) using regression models.
-- **Notebook 2** predicts where a driver will finish the race using a deep learning sequence model.
+1. **Lap time regression.** Predict how long a lap will take from tyre compound, tyre age, fuel load, driver, team, circuit and weather. XGBoost reaches an **R² of 0.92 and an MAE of 1.13 s**.
+2. **Race outcome classification.** A bidirectional LSTM reads a driver's race lap by lap and predicts their finishing group (P1–P4 … P17–P20). It gets **~80% top-1 accuracy** against a 20% random baseline. Inputs include the XGBoost model's lap-time predictions and residuals.
+
+![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)
+![XGBoost](https://img.shields.io/badge/XGBoost-3.2-189fdd)
+![PyTorch](https://img.shields.io/badge/PyTorch-BiLSTM-EE4C2C?logo=pytorch&logoColor=white)
+![FastF1](https://img.shields.io/badge/data-FastF1-e10600)
+
+---
+
+## Results
+
+### Lap time regression (10,457 laps, rounds 1–10, 80/20 split)
+
+| Model | MAE | RMSE | R² |
+|---|---|---|---|
+| Linear Regression | 5.34 s | 7.43 s | 0.429 |
+| Random Forest | 1.24 s | 3.07 s | 0.903 |
+| **XGBoost** | **1.13 s** | **2.86 s** | **0.916** |
+
+![Lap time model comparison](results.png)
+
+Track and air temperature rank as the most important features. Each circuit has a fairly distinctive weather profile, so temperature acts partly as a stand-in for the circuit itself. Lap number (fuel burn-off) and tyre age come next.
+
+### Race outcome LSTM (driver-race sequences, 2024 season, 80/20 split)
+
+| Metric | Score | Random baseline |
+|---|---|---|
+| Top-1 accuracy | **~80%** (74 of 93 correct) | 20% |
+| Top-2 accuracy | **~91%** | 40% |
+| Within one bucket | **99%** (92 of 93) | — |
+
+<p align="center"><img src="lstm_confusion.png" width="520" alt="Confusion matrix"></p>
+
+![LSTM training curves](lstm_training.png)
+
+Nearly every mistake lands in an adjacent bucket. Validation loss rises after about epoch 25 while accuracy holds steady, so the model becomes overconfident on the cases it gets wrong. The saved checkpoint is the one with the lowest validation loss, and the confusion matrix above uses it.
+
+---
+
+## Quick start
+
+```bash
+git clone https://github.com/atomicdecay314/f1-lap-prediction.git
+cd f1-lap-prediction
+pip install -r requirements.txt
+jupyter notebook
+```
+
+Run **`f1_lap_prediction.ipynb` first**, then **`lstm_extension.ipynb`**. The second notebook loads the encoders and XGBoost model saved by the first.
+
+> The first run downloads FastF1 session data, which takes 5–10 minutes. Later runs read from the local `cache/` folder. The repo already includes the trained models and `laps_raw.csv`, so you can go straight to the inference cells.
 
 ---
 
@@ -21,19 +71,6 @@ A two-part machine learning project using real 2024 Formula 1 telemetry data fro
 ├── lstm_training.png         # Notebook 2 training curves
 └── lstm_confusion.png        # Notebook 2 confusion matrix
 ```
-
----
-
-## Setup
-
-```bash
-pip install fastf1 xgboost scikit-learn matplotlib pandas numpy joblib torch seaborn
-jupyter notebook
-```
-
-Run the notebooks **in order**: Notebook 1 first, then Notebook 2.
-
-> The first run downloads FastF1 session data for all 24 rounds of the 2024 season — this takes 5–10 minutes. All subsequent runs use the local `cache/` directory and are fast.
 
 ---
 
@@ -187,3 +224,12 @@ Both notebooks use `CACHE_DIR = Path("cache")` for FastF1 session caching.
 ## Data Source
 
 All data comes from [FastF1](https://docs.fastf1.dev/), an open-source Python library for accessing official F1 timing, telemetry, and session data. No manual data collection required — the library handles authentication and download automatically.
+
+---
+
+## Limitations and next steps
+
+- **The LSTM sees the whole race,** including each lap's track position. It classifies a finished race rather than forecasting one before the start. A real forecast would have to train on a cut-off portion of the race (for example, only the first 50% of laps) and drop position features.
+- **The splits are random.** Laps from the same race and driver can appear in both train and test sets. Holding out entire races (`GroupKFold` by round) would give a stricter score.
+- **Unseen drivers or circuits** get the middle encoder index. Target or one-hot encoding would handle them more cleanly.
+- **Next ideas:** train the regressor on the full season, add safety-car and track-status flags, and include qualifying pace as a feature.
